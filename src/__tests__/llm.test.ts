@@ -125,4 +125,24 @@ describe("createLLMCaller", () => {
 			signal: ac.signal,
 		});
 	});
+
+	it("options.temperature 透传给 completeSimple", async () => {
+		mockCompleteSimple.mockResolvedValue(textResult("t"));
+		const call = createLLMCaller(makeCtx(), undefined, { temperature: 0.1 });
+		await call("sys", "user");
+
+		expect(mockCompleteSimple.mock.calls[0][2]).toMatchObject({
+			temperature: 0.1,
+		});
+	});
+
+	it("缺省不传 temperature（走 provider 默认）", async () => {
+		mockCompleteSimple.mockResolvedValue(textResult("t"));
+		const call = createLLMCaller(makeCtx(), undefined, { label: "[x]" });
+		await call("sys", "user");
+
+		expect(mockCompleteSimple.mock.calls[0][2]).not.toHaveProperty(
+			"temperature",
+		);
+	});
 });

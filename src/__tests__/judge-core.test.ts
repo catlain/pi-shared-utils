@@ -167,3 +167,29 @@ describe("成功路径与日志格式（重构守恒断言）", () => {
 		expect(m?.[1]).not.toMatch(/\s\s/);
 	});
 });
+
+describe("判定温度", () => {
+	it("默认透传 temperature 0.1（判定任务低温度稳定输出）", async () => {
+		mockCallerScript(["是"]);
+		const ctx = makeCtx();
+		const j = makeJudge();
+		j.setContext(ctx);
+		await j.judge(INPUT);
+		expect(mockCreateLLMCaller).toHaveBeenCalledWith(ctx, undefined, {
+			label: "[test-judge]",
+			temperature: 0.1,
+		});
+	});
+
+		it("judgeTemperature 自定义值透传", async () => {
+			mockCallerScript(["是"]);
+			const ctx = makeCtx();
+			const j = makeJudge({ judgeTemperature: 0.3 });
+			j.setContext(ctx);
+			await j.judge(INPUT);
+			expect(mockCreateLLMCaller).toHaveBeenCalledWith(ctx, undefined, {
+				label: "[test-judge]",
+				temperature: 0.3,
+			});
+		});
+	});

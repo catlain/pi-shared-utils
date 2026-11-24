@@ -22,6 +22,8 @@ export type LLMCaller = (
 export interface CreateLLMCallerOptions {
 	/** 错误信息前缀（如 "[smart-compact]"），默认 "[llm-caller]" */
 	label?: string;
+	/** 采样温度（判定/分类类调用传低值如 0.1 以稳定输出；缺省不传 = 走 provider 默认） */
+	temperature?: number;
 }
 
 /**
@@ -77,7 +79,15 @@ export function createLLMCaller(
 					},
 				],
 			},
-			{ maxTokens: 4096, apiKey: auth.apiKey, headers: auth.headers, signal },
+			{
+				maxTokens: 4096,
+				apiKey: auth.apiKey,
+				headers: auth.headers,
+				signal,
+				...(options?.temperature !== undefined && {
+					temperature: options.temperature,
+				}),
+			},
 		);
 
 		if (result.stopReason === "error") {

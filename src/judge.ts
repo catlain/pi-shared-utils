@@ -45,6 +45,8 @@ export interface CreateJudgeOptions<T> {
 	legacySectionKeys?: string[];
 	/** 单次判定默认超时（缺省 15000ms） */
 	defaultTimeoutMs?: number;
+	/** 判定采样温度（缺省 0.1——判定任务低温度稳定输出；实测同 prompt 同输入在不同轮次输出摇摆，是 eval 摆幅主因） */
+	judgeTemperature?: number;
 }
 
 export interface JudgeInput {
@@ -87,6 +89,7 @@ export function createJudge<T>(
 		judgeLogPath,
 		legacySectionKeys = [],
 		defaultTimeoutMs = 15000,
+		judgeTemperature = 0.1,
 	} = options;
 	const systemPrompt = options.systemPrompt ?? JUDGE_BASE_SYSTEM_PROMPT;
 	const state: JudgeContextState = {};
@@ -136,7 +139,10 @@ export function createJudge<T>(
 			}
 
 			const model = resolveModel(input.model);
-			const caller = createLLMCaller(state._extCtx, model, { label });
+			const caller = createLLMCaller(state._extCtx, model, {
+				label,
+				temperature: judgeTemperature,
+			});
 			const controller = new AbortController();
 			const timer = setTimeout(
 				() => controller.abort(),
