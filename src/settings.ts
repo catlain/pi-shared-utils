@@ -31,7 +31,7 @@ function writeFull(settings: Record<string, any>): void {
  * @param defaults - 该段的默认值（完整对象）
  * @returns 合并后的配置（defaults 中存在的字段用 settings 覆盖，缺失则用 defaults 填充）
  */
-export function getSettingsSection<T extends Record<string, any>>(section: string, defaults: T): T {
+export function getSettingsSection<T extends object>(section: string, defaults: T): T {
 	const settings = readFull();
 	const stored = settings?.[section] ?? {};
 	const result: Record<string, any> = {};
@@ -50,7 +50,7 @@ export function getSettingsSection<T extends Record<string, any>>(section: strin
  * @param patch - 要修改的字段（部分对象）
  * @returns 更新后的完整配置
  */
-export function patchSettingsSection<T extends Record<string, any>>(
+export function patchSettingsSection<T extends object>(
 	section: string,
 	patch: Partial<T>,
 	defaults: T,

@@ -27,7 +27,7 @@ export interface ConfigConflict {
 	description: string;
 }
 
-export interface EffectiveConfigResult<T extends Record<string, any>> {
+export interface EffectiveConfigResult<T extends object> {
 	/** 合并后的配置 */
 	config: T;
 	/** 配置来源：'default' | 'global' | 'project' */
@@ -62,7 +62,7 @@ export interface ToolFilter {
 // ── 内部工具 ─────────────────────────────────────────────
 
 /** 深度合并两个对象，source 覆盖 target */
-function deepMerge<T extends Record<string, unknown>>(target: T, source: Record<string, unknown>, options?: MergeOptions): T {
+function deepMerge<T extends object>(target: T, source: Record<string, unknown>, options?: MergeOptions): T {
 	const result = { ...target } as Record<string, unknown>;
 	for (const key of Object.keys(source)) {
 		if (
@@ -109,7 +109,7 @@ export function clearProjectSettingsCache(): void {
  * @param options - 合并选项（如 arrayMerge 策略）
  * @returns 合并后的配置 + 各字段来源
  */
-export function getEffectiveConfig<T extends Record<string, any>>(
+export function getEffectiveConfig<T extends object>(
 	section: string,
 	defaults: T,
 	cwd: string,
