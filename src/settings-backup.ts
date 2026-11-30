@@ -108,7 +108,7 @@ export function patchSettingsSectionWithBackup<T extends object>(
 			writeFull(settingsPath, settings);
 		}
 
-		return { config: mergedArr as any as T, errors: [], backupPath };
+		return { config: mergedArr as unknown as T, errors: [], backupPath };
 	}
 
 	// ── 对象 merge 分支（原有逻辑） ──
