@@ -76,6 +76,23 @@ pi agent 标准路径，避免硬编码。
 | `MEMORY_DIR` | `~/.pi/agent/memory/` | 全局记忆 |
 | `MEMORY_MD_PATH` | `MEMORY.md` | 记忆索引文件名 |
 
+### 上下文清单路径 (`context-manifest`)
+
+计算 distill 上下文清单（manifest.json）的标准路径。纯函数，不做任何 I/O（目录创建由写入方负责）。
+
+```ts
+import { getContextManifestPath, ANON_DIR_NAME } from "@pi-atelier/shared-utils/context-manifest";
+
+// 非 sessionId → ~/.pi/agent/distill/<sid>/manifest.json
+const p = getContextManifestPath("abc123");
+
+// 空 sessionId → 落 anon/ 目录
+const anon = getContextManifestPath("");
+// anon === getContextManifestPath(ANON_DIR_NAME 所在段) — ANON_DIR_NAME = "anon"
+
+// 根段跟随 PI_AGENT_DIR 环境变量覆盖（与 paths.AGENT_DIR 同语义）
+```
+
 ### 设置管理 (`settings`)
 
 读写 `settings.json` 中扩展的自定义配置段。
