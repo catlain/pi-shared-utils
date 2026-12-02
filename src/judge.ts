@@ -39,6 +39,7 @@ const RAW_SNIPPET_MAX = 200;
  */
 function escapeLogValue(v: string): string {
 	return v
+		.replace(/\\/g, "\\\\") // 反斜杠先转义：否则值含 \" 时与引号转义编码歧义（归档 smell 门 B-1）
 		.replace(/"/g, '\\"')
 		.replace(/[\u0000-\u0009\u000B-\u000C\u000E-\u001F\u007F]/g, " ")
 		.replace(/\r/g, "\\r")

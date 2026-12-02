@@ -114,6 +114,17 @@ describe("日志格式 v2 字段（ADR-0079 判定日志可观测性契约）", 
 		expect(log[0]).toContain('raw="第一行\\n第二行"');
 	});
 
+	it("[PARSE_FAIL] raw= 反斜杠先于引号转义：值含 \\\" 时编码无歧义（smell 门 B-1）", async () => {
+		const log = await runLog('a\\"b'); // 原始值 a\"b（字面反斜杠 + 双引号）
+		// 编码 a\\\\\"b：标准配对解析还原为 a\"b；若反斜杠未先转义会得到 a\\"b" → 解析成 a\ + 尾垃圾
+		expect(log[0]).toContain('raw="a\\\\\\"b"');
+	});
+
+	it("[CALL_FAIL] err= 裸反斜杠转义为 \\\\（与 raw= 共用 escapeLogValue）", async () => {
+		const log = await runLog(new Error("boom \\ end"));
+		expect(log[0]).toContain('err="boom \\\\ end"');
+	});
+
 	it("[PARSE_FAIL] raw= 超 200 字截断带 …(+N字) 标记", async () => {
 		const m = (await runLog("a".repeat(250) + "\n尾"))[0].match(/raw="([^"]*)" input=/);
 		// v2.1 码点计量（design D4）：原始 250a + \n + 尾 = 252 码点 → 截前 200 个 a + …(+52字)（N = 原始剩余码点数，转义引入的 \\n 不占配额）
