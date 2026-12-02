@@ -9,6 +9,7 @@
  * 未传或不可解析时回退 ctx.model（当前会话模型）。
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Model } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 
 /** LLM caller 函数签名 */
@@ -24,6 +25,8 @@ export interface CreateLLMCallerOptions {
 	label?: string;
 	/** 采样温度（判定/分类类调用传低值如 0.1 以稳定输出；缺省不传 = 走 provider 默认） */
 	temperature?: number;
+	/** registry-miss 回退实际发生时回调（ADR-0079 修订 / design D3）：requested=请求的显式 id，used=回退后实际使用的模型；仅回退发生时触发一次，正常路径零调用 */
+	onModelFallback?: (requested: string, used: Model<any>) => void;
 }
 
 /**
@@ -44,19 +47,29 @@ export function createLLMCaller(
 	): Promise<string> => {
 		let model = ctx.model;
 		let fellBack = false;
+		let registryMiss = false;
 		if (modelId) {
 			const sepIdx = modelId.indexOf("/");
 			if (sepIdx > 0) {
 				const provider = modelId.slice(0, sepIdx);
 				const id = modelId.slice(sepIdx + 1);
-				model = ctx.modelRegistry.find(provider, id) ?? ctx.model;
+				const found = ctx.modelRegistry.find(provider, id);
+				model = found ?? ctx.model;
+				// fellBack 判定与既有行为一致（含 find 命中同一模型对象时仍视为回退的 console.warn 边界）
 				fellBack = model === ctx.model;
+				// registry-miss 严格判定：仅 find 未命中（或 modelId 不可解析），不含命中同对象边界
+				registryMiss = !found;
 			} else {
 				fellBack = true;
+				registryMiss = true;
 			}
 		}
 		if (fellBack) {
 			console.warn(`${label} 指定模型 "${modelId}" 不可解析/未找到，回退会话模型 ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "(无)"}`);
+		}
+		if (modelId && registryMiss && model && options?.onModelFallback) {
+			// ADR-0079 修订（design D3）：回退实际发生处单一事实源通知（model 为 undefined 时调用方走「模型不可用」失败路径，无需通知）
+			options.onModelFallback(modelId, model);
 		}
 		if (!model) {
 			throw new Error(`${label} 模型不可用: ${modelId ?? "session model"}`);

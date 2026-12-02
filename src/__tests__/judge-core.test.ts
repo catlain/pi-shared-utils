@@ -3,9 +3,12 @@
  * （模型回退与失败语义见 judge-model-fail.test.ts；日志 v2 字段逐字段断言
  * 见 judge-log-v2.test.ts）
  *
- * 日志格式 v2 契约断言（ADR-0079；行类型/文件路径不变承 ADR-0039，行内增列）：
- * 四类行首 ts= 发起时刻；调用行 temp=（默认 0.1）、NO_CTX 无；model 三态 =
- * 显式/配置 id 原样 / 回退 ctx:<provider>/<id>（缺失 ctx:无）。
+ * 日志格式 v2.1 契约断言（ADR-0079 + judge-log-v21 修订 design D1–D5；行类型/
+ * 文件路径不变承 ADR-0039，行内字段序演进）：四类行 ts= 发起时刻 → sid= 会话
+ * 归因（无会话省略）→ 「label」；调用行 temp=（默认 0.1；NO_CTX 无）→ model=
+ * 三态 = 显式/配置 id 原样 / 回退 ctx:<provider>/<id>（缺失 ctx:无）→ (fb= 仅
+ * registry-miss 回退时) → 既有其余字段；值域转义 v3 与 raw= 码点截断见
+ * judge-log-v2.test.ts。
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -156,7 +159,7 @@ describe("成功路径与日志格式", () => {
 		const log = readLog();
 		expect(log).toHaveLength(1);
 		expect(log[0]).toMatch(
-			/^\[OK\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 answer=是 temp=0\.1 model=ctx:session\/default \d+ms input="commit 之后好像没反应"$/,
+			/^\[OK\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 temp=0\.1 model=ctx:session\/default answer=是 \d+ms input="commit 之后好像没反应"$/,
 		);
 	});
 
@@ -181,6 +184,7 @@ describe("判定温度", () => {
 		expect(mockCreateLLMCaller).toHaveBeenCalledWith(ctx, undefined, {
 			label: "[test-judge]",
 			temperature: 0.1,
+			onModelFallback: expect.any(Function),
 		});
 	});
 
@@ -193,6 +197,7 @@ describe("判定温度", () => {
 			expect(mockCreateLLMCaller).toHaveBeenCalledWith(ctx, undefined, {
 				label: "[test-judge]",
 				temperature: 0.3,
+				onModelFallback: expect.any(Function),
 			});
 		});
 	});

@@ -31,12 +31,32 @@ const JUDGE_TEXT_MAX = 8000;
 /** PARSE_FAIL 原始回复片段上限（ADR-0079 字段④：截断 ≤200 字，防日志膨胀与敏感面扩大） */
 const RAW_SNIPPET_MAX = 200;
 
-/** PARSE_FAIL 原始回复片段（ADR-0079 字段④）：换行转义保一行一记录，超长截断带 …(+N字) 标记 */
+/**
+ * 值域转义 v3（ADR-0079 修订 / design D5）：ASCII 双引号转义 \"；换行/回车
+ * 转义 \n/\r（单行不变量契约保留）；其余 C0 控制字符（U+0000–U+001F 中除
+ * \n\r 者）与 DEL（U+007F）折叠为空格。适用于全部引号包裹值（raw=/input=/err=
+ * 共用同一 helper，契约按值域全集表述而非按字段枚举）。
+ */
+function escapeLogValue(v: string): string {
+	return v
+		.replace(/"/g, '\\"')
+		.replace(/[\u0000-\u0009\u000B-\u000C\u000E-\u001F\u007F]/g, " ")
+		.replace(/\r/g, "\\r")
+		.replace(/\n/g, "\\n");
+}
+
+/**
+ * PARSE_FAIL 原始回复片段（ADR-0079 字段④ / design D4）：原始字符串（转义前）
+ * 按 Unicode 码点截 200（Array.from 展开，emoji 等代理对不截半），截断片段再
+ * 统一走值域转义保一行一记录；超长带 …(+N字) 标记，N 为原始剩余码点数。
+ */
 function rawSnippet(out: string): string {
-	const escaped = out.replace(/\r/g, "\\r").replace(/\n/g, "\\n");
-	return escaped.length <= RAW_SNIPPET_MAX
-		? escaped
-		: `${escaped.slice(0, RAW_SNIPPET_MAX)}…(+${escaped.length - RAW_SNIPPET_MAX}字)`;
+	const chars = Array.from(out);
+	if (chars.length <= RAW_SNIPPET_MAX) return escapeLogValue(out);
+	return (
+		escapeLogValue(chars.slice(0, RAW_SNIPPET_MAX).join("")) +
+		`…(+${chars.length - RAW_SNIPPET_MAX}字)`
+	);
 }
 
 /** 公共判定器系统提示词基座（消费方可整体覆盖） */
@@ -90,7 +110,9 @@ interface JudgeContextState {
  * 创建判定器实例。骨架保留：分隔符包裹防注入、超时 AbortController、
  * [OK]/[CALL_FAIL]/[PARSE_FAIL]/[NO_CTX] 诊断日志——行类型与文件路径不变
  * （ADR-0039）；行内字段集 v2（ADR-0079）增列 ts=ISO-8601 发起时刻、
- * temp= 实际温度、raw= 原始回复片段（截断+转义）、真实 model 标识。
+ * temp= 实际温度、raw= 原始回复片段（截断+转义）、真实 model 标识；
+ * 修订增列 sid= 会话归因、失败行 model= 对齐、fb= registry-miss 回退标注，
+ * 值域转义 v3（引号转义 + 控制字符折叠）。
  */
 export function createJudge<T>(
 	options: CreateJudgeOptions<T>,
@@ -141,12 +163,16 @@ export function createJudge<T>(
 		async judge(input: JudgeInput): Promise<T | null> {
 			const t0 = Date.now();
 			const ts = new Date(t0).toISOString(); // ADR-0079 字段①：ISO-8601（UTC，判定发起时刻；[OK] 行另有行内耗时可推算完成时刻）
-			const inputPreview = input.text
-				.slice(0, 80)
-				.replace(/\s+/g, " ");
+			// ADR-0079 修订（design D1）：sid= 会话归因，ts+sid 构成归因对——惰性读宿主
+			// ctx.sessionManager（透传自然可达，不新增字段不改接口），无值省略字段、完整 id 不截断
+			const sid = state._extCtx?.sessionManager?.getSessionId?.();
+			const sidField = sid ? `sid=${sid} ` : "";
+			const inputPreview = escapeLogValue(
+				input.text.slice(0, 80).replace(/\s+/g, " "),
+			);
 			if (!state._extCtx) {
 				judgeLog(
-					`[NO_CTX] ts=${ts} 「${input.contextLabel}」 未注入 ExtensionContext input="${inputPreview}"`,
+					`[NO_CTX] ts=${ts} ${sidField}「${input.contextLabel}」 未注入 ExtensionContext input="${inputPreview}"`,
 				);
 				return null;
 			}
@@ -155,10 +181,21 @@ export function createJudge<T>(
 			// 日志模型标签：显式/配置模型原样；回退会话模型打真实 provider/id（原为占位符 "ctx.model"）——线上实际模型可从日志核对
 			const sessionModel = state._extCtx.model;
 			const modelLabel = model ?? `ctx:${sessionModel ? `${sessionModel.provider}/${sessionModel.id}` : "无"}`;
+			// ADR-0079 修订（design D3）：registry-miss 回退事实经回调捕获，写行时在
+			// model= 之后追加独立 token fb="<requested-id>"（值走值域转义防裂行）
+			let fallbackRequested: string | undefined;
 			const caller = createLLMCaller(state._extCtx, model, {
 				label,
 				temperature: judgeTemperature,
+				onModelFallback: (requested) => {
+					fallbackRequested = requested;
+				},
 			});
+			// 回退发生在 caller 调用期（llm.ts 每次调用时解析模型），写行前动态取值
+			const fbField = () =>
+				fallbackRequested !== undefined
+					? ` fb="${escapeLogValue(fallbackRequested)}"`
+					: "";
 			const controller = new AbortController();
 			const timer = setTimeout(
 				() => controller.abort(),
@@ -175,18 +212,18 @@ export function createJudge<T>(
 				const parsed = parse(out);
 				if (parsed === null) {
 					judgeLog(
-						`[PARSE_FAIL] ts=${ts} 「${input.contextLabel}」 temp=${judgeTemperature} raw="${rawSnippet(out)}" input="${inputPreview}"`,
+						`[PARSE_FAIL] ts=${ts} ${sidField}「${input.contextLabel}」 temp=${judgeTemperature} model=${modelLabel}${fbField()} raw="${rawSnippet(out)}" input="${inputPreview}"`,
 					);
 					return null;
 				}
 				judgeLog(
-					`[OK] ts=${ts} 「${input.contextLabel}」 answer=${String(parsed).replace(/\s+/g, " ").slice(0, 100)} temp=${judgeTemperature} model=${modelLabel} ${Date.now() - t0}ms input="${inputPreview}"`,
+					`[OK] ts=${ts} ${sidField}「${input.contextLabel}」 temp=${judgeTemperature} model=${modelLabel}${fbField()} answer=${String(parsed).replace(/\s+/g, " ").slice(0, 100)} ${Date.now() - t0}ms input="${inputPreview}"`,
 				);
 				return parsed;
 			} catch (e: unknown) {
 				const msg = e instanceof Error ? e.message : String(e);
 				judgeLog(
-					`[CALL_FAIL] ts=${ts} 「${input.contextLabel}」 temp=${judgeTemperature} err="${msg.slice(0, 150)}" input="${inputPreview}"`,
+					`[CALL_FAIL] ts=${ts} ${sidField}「${input.contextLabel}」 temp=${judgeTemperature} model=${modelLabel}${fbField()} err="${escapeLogValue(msg.slice(0, 150))}" input="${inputPreview}"`,
 				);
 				return null;
 			} finally {

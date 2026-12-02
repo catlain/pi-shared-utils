@@ -164,7 +164,7 @@ describe("失败语义（统一返回 null，策略归消费方）", () => {
 		j.setContext(makeCtx());
 		expect(await j.judge(INPUT)).toBeNull();
 		expect(readLog()[0]).toMatch(
-			/^\[PARSE_FAIL\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 temp=0\.1 raw="无法判断" input="commit 之后好像没反应"$/,
+			/^\[PARSE_FAIL\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 temp=0\.1 model=ctx:session\/default raw="无法判断" input="commit 之后好像没反应"$/,
 		);
 	});
 
@@ -174,7 +174,7 @@ describe("失败语义（统一返回 null，策略归消费方）", () => {
 		j.setContext(makeCtx());
 		expect(await j.judge(INPUT)).toBeNull();
 		expect(readLog()[0]).toMatch(
-			/^\[CALL_FAIL\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 temp=0\.1 err="network down" input="commit 之后好像没反应"$/,
+			/^\[CALL_FAIL\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 temp=0\.1 model=ctx:session\/default err="network down" input="commit 之后好像没反应"$/,
 		);
 	});
 
@@ -183,7 +183,7 @@ describe("失败语义（统一返回 null，策略归消费方）", () => {
 		const j = makeJudge({ defaultTimeoutMs: 30 });
 		j.setContext(makeCtx());
 		expect(await j.judge(INPUT)).toBeNull();
-		expect(readLog()[0]).toMatch(/^\[CALL_FAIL\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 temp=0\.1 err="This operation was aborted" input="commit 之后好像没反应"$/);
+		expect(readLog()[0]).toMatch(/^\[CALL_FAIL\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 temp=0\.1 model=ctx:session\/default err="This operation was aborted" input="commit 之后好像没反应"$/);
 	});
 
 	it("timeoutMs 输入覆盖 defaultTimeoutMs", async () => {
