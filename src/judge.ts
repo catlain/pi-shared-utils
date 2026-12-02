@@ -139,6 +139,10 @@ export function createJudge<T>(
 			}
 
 			const model = resolveModel(input.model);
+			// 日志模型标签：显式/配置模型原样；回退会话模型时打真实 provider/id（原为占位符 "ctx.model"），
+			// 否则线上判定实际用的模型从日志里查不出，无法核对 eval 与线上的模型坐标
+			const sessionModel = state._extCtx.model;
+			const modelLabel = model ?? `ctx:${sessionModel ? `${sessionModel.provider}/${sessionModel.id}` : "无"}`;
 			const caller = createLLMCaller(state._extCtx, model, {
 				label,
 				temperature: judgeTemperature,
@@ -164,7 +168,7 @@ export function createJudge<T>(
 					return null;
 				}
 				judgeLog(
-					`[OK] 「${input.contextLabel}」 answer=${String(parsed).replace(/\s+/g, " ").slice(0, 100)} model=${model ?? "ctx.model"} ${Date.now() - t0}ms input="${inputPreview}"`,
+					`[OK] 「${input.contextLabel}」 answer=${String(parsed).replace(/\s+/g, " ").slice(0, 100)} model=${modelLabel} ${Date.now() - t0}ms input="${inputPreview}"`,
 				);
 				return parsed;
 			} catch (e: unknown) {

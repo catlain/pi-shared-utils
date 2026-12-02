@@ -4,6 +4,7 @@
  *
  * 重构守恒断言：[OK]/[NO_CTX]/[PARSE_FAIL] 日志格式逐字段与 shepherd 原实现
  * 一致——shepherd llm-judge 重构后行为不变的守护网。
+ * model 字段：显式/配置模型原样；回退会话模型打 ctx:<provider>/<id>（原为占位符 "ctx.model"）。
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -145,7 +146,7 @@ describe("输入拼装", () => {
 });
 
 describe("成功路径与日志格式（重构守恒断言）", () => {
-	it("[OK] 行逐字段：contextLabel/answer/model/耗时ms/input", async () => {
+	it("[OK] 行逐字段：contextLabel/answer/model(会话回退=ctx:provider/id)/耗时ms/input", async () => {
 		mockCallerScript(["是"]);
 		const j = makeJudge();
 		j.setContext(makeCtx());
@@ -153,7 +154,7 @@ describe("成功路径与日志格式（重构守恒断言）", () => {
 		const log = readLog();
 		expect(log).toHaveLength(1);
 		expect(log[0]).toMatch(
-			/^\[OK\] 「rule-git」 answer=是 model=ctx\.model \d+ms input="commit 之后好像没反应"$/,
+			/^\[OK\] 「rule-git」 answer=是 model=ctx:session\/default \d+ms input="commit 之后好像没反应"$/,
 		);
 	});
 
