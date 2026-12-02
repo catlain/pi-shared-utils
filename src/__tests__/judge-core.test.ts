@@ -1,10 +1,11 @@
 /**
  * createJudge 判定骨架测试 — 核心：ctx 生命周期 / 输入拼装 / 成功路径日志
- * （模型回退与失败语义见 judge-model-fail.test.ts）
+ * （模型回退与失败语义见 judge-model-fail.test.ts；日志 v2 字段逐字段断言
+ * 见 judge-log-v2.test.ts）
  *
- * 重构守恒断言：[OK]/[NO_CTX]/[PARSE_FAIL] 日志格式逐字段与 shepherd 原实现
- * 一致——shepherd llm-judge 重构后行为不变的守护网。
- * model 字段：显式/配置模型原样；回退会话模型打 ctx:<provider>/<id>（原为占位符 "ctx.model"）。
+ * 日志格式 v2 契约断言（ADR-0079；行类型/文件路径不变承 ADR-0039，行内增列）：
+ * 四类行首 ts= 发起时刻；调用行 temp=（默认 0.1）、NO_CTX 无；model 三态 =
+ * 显式/配置 id 原样 / 回退 ctx:<provider>/<id>（缺失 ctx:无）。
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -91,8 +92,9 @@ describe("ctx 生命周期", () => {
 		const log = readLog();
 		expect(log).toHaveLength(1);
 		expect(log[0]).toMatch(
-			/^\[NO_CTX\] 「rule-git」 未注入 ExtensionContext input="commit 之后好像没反应"$/,
+			/^\[NO_CTX\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 未注入 ExtensionContext input="commit 之后好像没反应"$/,
 		);
+		expect(log[0]).not.toMatch(/temp=/); // NO_CTX 未发生调用，仅时间戳（ADR-0079）
 	});
 
 	it("setContext 后正常判定，resetContext 后回到 NO_CTX", async () => {
@@ -145,8 +147,8 @@ describe("输入拼装", () => {
 	});
 });
 
-describe("成功路径与日志格式（重构守恒断言）", () => {
-	it("[OK] 行逐字段：contextLabel/answer/model(会话回退=ctx:provider/id)/耗时ms/input", async () => {
+describe("成功路径与日志格式", () => {
+	it("[OK] 行逐字段：ts/contextLabel/answer/temp/model(会话回退=ctx:provider/id)/耗时ms/input", async () => {
 		mockCallerScript(["是"]);
 		const j = makeJudge();
 		j.setContext(makeCtx());
@@ -154,7 +156,7 @@ describe("成功路径与日志格式（重构守恒断言）", () => {
 		const log = readLog();
 		expect(log).toHaveLength(1);
 		expect(log[0]).toMatch(
-			/^\[OK\] 「rule-git」 answer=是 model=ctx:session\/default \d+ms input="commit 之后好像没反应"$/,
+			/^\[OK\] ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z 「rule-git」 answer=是 temp=0\.1 model=ctx:session\/default \d+ms input="commit 之后好像没反应"$/,
 		);
 	});
 
