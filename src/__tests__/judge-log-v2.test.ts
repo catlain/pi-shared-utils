@@ -112,4 +112,10 @@ describe("日志格式 v2 字段（ADR-0079 判定日志可观测性契约）", 
 		// 转义后长度 = 250a + "\\n"(2) + "尾"(1) = 253；截 200 → 前 200 个 a + …(+53字)
 		expect(m?.[1]).toBe("a".repeat(200) + "…(+53字)");
 	});
+
+	it("[PARSE_FAIL] 空回复 raw=\"\" 钉住（供应商限流空体形态；排障时区别于「非空但不可解析」）", async () => {
+		const log = await runLog("");
+		expect(log).toHaveLength(1);
+		expect(log[0]).toMatch(/^\[PARSE_FAIL\] ts=\S+ 「rule-git」 temp=0\.1 raw="" input="commit 之后好像没反应"$/);
+	});
 });
