@@ -34,7 +34,7 @@ export {
 	isOpenspecDesignDocPath,
 	isSkillMdPath,
 } from "./protected-docs";
-export { estimateTokens } from "./tokens";
+export { estimateTokens, estimateTokensForMessage } from "./tokens";
 export {
 	AGENT_DIR,
 	AGENTS_DIR,

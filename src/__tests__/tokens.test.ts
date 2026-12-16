@@ -1,17 +1,116 @@
 import { describe, expect, it } from "vitest";
+import { estimateTokens as hostEstimateTokens } from "@earendil-works/pi-coding-agent";
 
-import { estimateTokens } from "../tokens";
+import * as barrel from "../index";
+import { estimateTokens, estimateTokensForMessage } from "../tokens";
 
-describe("estimateTokens — 全生态统一 token 估算口径", () => {
-	it("4 字符 ≈ 1 token，向上取整", () => {
-		expect(estimateTokens("")).toBe(0);
-		expect(estimateTokens("abcd")).toBe(1);
-		expect(estimateTokens("abcde")).toBe(2);
-		expect(estimateTokens("a".repeat(4000))).toBe(1000);
+/** 宿主 estimateTokens 的消息形参类型（AgentMessage 不在宿主 barrel 导出面，经签名间接取型） */
+type HostMessage = Parameters<typeof estimateTokensForMessage>[0];
+
+describe("estimateTokens — 文本级转调宿主（user 消息视图，chars/4 等价）", () => {
+	const cases: Array<[string, string]> = [
+		["空串", ""],
+		["纯 ASCII", "abcd"],
+		["纯 ASCII 不整除", "abcde"],
+		["纯中文", "中文字符"],
+		["纯中文不整除", "五个中文字"],
+		["中英混合", "Hello 世界 abc"],
+		[
+			"长文本混合",
+			"The quick brown fox 跳过了 12345 次，lazy dog 也在场。\n第二行 content：token estimation 与字符估算的等价性语料，包含标点、数字与中文。",
+		],
+	];
+
+	for (const [name, text] of cases) {
+		it(`「${name}」与宿主 user 视图估算及 ceil(len/4) 逐值等价`, () => {
+			const hostValue = hostEstimateTokens({
+				role: "user",
+				content: text,
+				timestamp: 0,
+			});
+			expect(estimateTokens(text)).toBe(hostValue);
+			expect(estimateTokens(text)).toBe(Math.ceil(text.length / 4));
+		});
+	}
+
+	it("长文本（4000 字符 ASCII）", () => {
+		const text = "a".repeat(4000);
+		const hostValue = hostEstimateTokens({
+			role: "user",
+			content: text,
+			timestamp: 0,
+		});
+		expect(estimateTokens(text)).toBe(hostValue);
+		expect(estimateTokens(text)).toBe(1000);
+	});
+});
+
+describe("estimateTokensForMessage — 消息级透传宿主", () => {
+	it("与宿主导出为同一引用", () => {
+		expect(estimateTokensForMessage).toBe(hostEstimateTokens);
 	});
 
-	it("中文与符号同口径（按字符数不区分）", () => {
-		expect(estimateTokens("中文字符")).toBe(1); // 4 字符
-		expect(estimateTokens("五个中文字")).toBe(2); // 5 字符向上取整
+	it("assistant：text + thinking + toolCall 三类块与宿主估算一致", () => {
+		const msg = {
+			role: "assistant",
+			content: [
+				{ type: "text", text: "回答正文" },
+				{ type: "thinking", thinking: "思考过程" },
+				{
+					type: "toolCall",
+					id: "t1",
+					name: "read_file",
+					arguments: { path: "/tmp/a.ts" },
+				},
+			],
+			timestamp: 0,
+		} as unknown as HostMessage;
+		expect(estimateTokensForMessage(msg)).toBe(hostEstimateTokens(msg));
+	});
+
+	it("user：文本 + image 块与宿主估算一致", () => {
+		const msg = {
+			role: "user",
+			content: [
+				{ type: "text", text: "看这张图" },
+				{ type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+			],
+			timestamp: 0,
+		} as unknown as HostMessage;
+		expect(estimateTokensForMessage(msg)).toBe(hostEstimateTokens(msg));
+	});
+
+	it("toolResult 与宿主估算一致", () => {
+		const msg = {
+			role: "toolResult",
+			toolCallId: "t1",
+			toolName: "read_file",
+			content: [{ type: "text", text: "文件内容" }],
+			isError: false,
+			timestamp: 0,
+		} as unknown as HostMessage;
+		expect(estimateTokensForMessage(msg)).toBe(hostEstimateTokens(msg));
+	});
+
+	it("system（含 toolsAdded）与宿主估算一致", () => {
+		const msg = {
+			role: "system",
+			content: "系统提示词",
+			toolsAdded: [
+				{
+					name: "read_file",
+					description: "读文件",
+					parameters: { type: "object", properties: {} },
+				},
+			],
+			timestamp: 0,
+		} as unknown as HostMessage;
+		expect(estimateTokensForMessage(msg)).toBe(hostEstimateTokens(msg));
+	});
+});
+
+describe("barrel 导出面", () => {
+	it("estimateTokensForMessage 经 barrel 可达且为函数", () => {
+		expect(typeof barrel.estimateTokensForMessage).toBe("function");
 	});
 });
