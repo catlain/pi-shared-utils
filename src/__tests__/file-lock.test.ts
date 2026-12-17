@@ -3,15 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // ── Mock fs ─────────────────────────────────────────────
 // vi.hoisted ensures variables are available before vi.mock factory runs
 
-const { mockMkdirSync, mockRmSync, mockStatSync } = vi.hoisted(() => ({
+const { mockMkdirSync, mockRmdirSync, mockStatSync } = vi.hoisted(() => ({
 	mockMkdirSync: vi.fn(),
-	mockRmSync: vi.fn(),
+	mockRmdirSync: vi.fn(),
 	mockStatSync: vi.fn(),
 }));
 
 vi.mock("node:fs", () => ({
 	mkdirSync: mockMkdirSync,
-	rmSync: mockRmSync,
+	rmdirSync: mockRmdirSync,
 	statSync: mockStatSync,
 }));
 
@@ -62,7 +62,7 @@ describe("acquireLock", () => {
 		expect(mockMkdirSync).toHaveBeenCalledTimes(2);
 		expect(mockStatSync).toHaveBeenCalledTimes(1);
 		expect(mockStatSync).toHaveBeenCalledWith("/tmp/test.lock.lock");
-		expect(mockRmSync).toHaveBeenCalledWith("/tmp/test.lock.lock", { recursive: true });
+		expect(mockRmdirSync).toHaveBeenCalledWith("/tmp/test.lock.lock");
 	});
 
 	it("handles EEXIST with statSync throw, retries and succeeds", () => {
@@ -105,19 +105,37 @@ describe("acquireLock", () => {
 
 		expect(mockMkdirSync).toHaveBeenCalledTimes(50);
 		expect(mockStatSync).toHaveBeenCalledTimes(50);
-		expect(mockRmSync).not.toHaveBeenCalled();
+		expect(mockRmdirSync).not.toHaveBeenCalled();
+	});
+
+	it("keeps retrying when stale lock removal fails (directory busy)", () => {
+		// 过时锁删不掉（EBUSY / ENOTEMPTY）→ 不得上抛，视为仍被占用继续重试
+		mockMkdirSync
+			.mockImplementationOnce(() => {
+				throw EEXIST_ERROR;
+			})
+			.mockReturnValue(undefined);
+		mockStatSync.mockReturnValue(makeStaleStat());
+		mockRmdirSync.mockImplementationOnce(() => {
+			throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+		});
+
+		acquireLock("/tmp/test.lock");
+
+		expect(mockMkdirSync).toHaveBeenCalledTimes(2);
+		expect(mockRmdirSync).toHaveBeenCalledTimes(1);
 	});
 });
 
 describe("releaseLock", () => {
 	it("removes lock directory", () => {
-		mockRmSync.mockReturnValue(undefined);
+		mockRmdirSync.mockReturnValue(undefined);
 		releaseLock("/tmp/test.lock");
-		expect(mockRmSync).toHaveBeenCalledWith("/tmp/test.lock.lock", { recursive: true });
+		expect(mockRmdirSync).toHaveBeenCalledWith("/tmp/test.lock.lock");
 	});
 
-	it("silently ignores rmSync errors", () => {
-		mockRmSync.mockImplementation(() => {
+	it("silently ignores rmdirSync errors", () => {
+		mockRmdirSync.mockImplementation(() => {
 			throw new Error("ENOENT");
 		});
 		expect(() => releaseLock("/tmp/test.lock")).not.toThrow();
@@ -127,13 +145,13 @@ describe("releaseLock", () => {
 describe("withFileLock", () => {
 	it("acquires lock, executes fn, releases lock", () => {
 		mockMkdirSync.mockReturnValue(undefined);
-		mockRmSync.mockReturnValue(undefined);
+		mockRmdirSync.mockReturnValue(undefined);
 
 		const result = withFileLock("/tmp/test.lock", () => "done");
 
 		expect(result).toBe("done");
 		expect(mockMkdirSync).toHaveBeenCalledWith("/tmp/test.lock.lock");
-		expect(mockRmSync).toHaveBeenCalledWith("/tmp/test.lock.lock", { recursive: true });
+		expect(mockRmdirSync).toHaveBeenCalledWith("/tmp/test.lock.lock");
 	});
 
 	it("releases lock even when fn throws", () => {
@@ -145,6 +163,6 @@ describe("withFileLock", () => {
 			}),
 		).toThrow("fn failed");
 
-		expect(mockRmSync).toHaveBeenCalledWith("/tmp/test.lock.lock", { recursive: true });
+		expect(mockRmdirSync).toHaveBeenCalledWith("/tmp/test.lock.lock");
 	});
 });
