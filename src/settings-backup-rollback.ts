@@ -7,7 +7,7 @@
  *   - rotateBackups: 清理旧备份（内部函数）
  */
 
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withFileLock } from "./file-lock";
 import { parseTimestamp } from "./settings-backup-utils";
@@ -30,7 +30,7 @@ export function rotateBackups(backupDir: string, maxBackups: number): void {
 	const backups = listBackups({ backupDir });
 	while (backups.length > maxBackups) {
 		const oldest = backups.pop();
-		if (oldest) rmSync(oldest.path);
+		if (oldest) unlinkSync(oldest.path);
 	}
 }
 
@@ -60,8 +60,8 @@ export function rollbackSettings(options?: RollbackOptions): void {
 		writeFileSync(settingsPath, content);
 	}
 
-	// 删除已恢复的备份
-	rmSync(latestBackup.path);
+	// 删除已恢复的备份（单个文件：unlinkSync——rmSync 对非 ASCII 叶名失效，见 file-lock.realfs.test.ts）
+	unlinkSync(latestBackup.path);
 }
 
 /**

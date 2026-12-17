@@ -3,9 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-// 真实文件系统回归（不 mock node:fs）——守一条 Windows + Node 的实际行为：
-// rmSync(recursive) 对含非 ASCII 字符的空目录返回成功却不删除；rmdirSync 正常。
-// 记忆文件名 kw 段格式要求含中文，锁路径 100% 落入该情形。mock 测试守不住这类缺陷。
+// 真实文件系统回归（不 mock node:fs）——守一条本机实测的 Windows + Node 行为：
+// 直接传给 rmSync 的路径，叶名含非 ASCII 字符时失效，且分两档（本机 Node v24.11.0 / win32，
+// .pi/tmp/mwfl-probe/rm-sync-nonascii-v4~v6.log 实测 226 次；机制未定、未报上游）：
+//   短名（如「中文.lock」，6 个 UTF-16 单元）→ 返回成功但目标仍在（静默不删）
+//   长名（如「残留锁.lock」，7+）→ 进程原生崩溃 0xC0000409，不可捕获、无 JS 栈
+// rmdirSync / unlinkSync 对全部形态正常。记忆文件名 kw 段格式要求含中文且普遍较长，
+// 锁路径落在崩溃档——这正是 memory_update 期间 pi 进程退出的根因。mock 测试守不住这类缺陷。
 
 import { acquireLock, releaseLock, withFileLock } from "../file-lock";
 
@@ -27,7 +31,7 @@ describe("file-lock on real filesystem", () => {
 	});
 
 	it("releases lock after withFileLock returns (CJK path)", () => {
-		// 修复前必红：rmSync(recursive) 对该路径静默无效，锁目录残留
+		// 修复前：该叶名落在原生崩溃档，vitest worker 直接死（ERR_IPC_CHANNEL_CLOSED），非断言失败
 		const target = join(baseDir, "topic--domain-估算回退,pitfall-虚高压缩.md");
 		withFileLock(target, () => 1);
 		expect(existsSync(`${target}.lock`)).toBe(false);
