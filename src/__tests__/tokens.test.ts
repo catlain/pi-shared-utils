@@ -29,6 +29,9 @@ describe("estimateTokens — 文本级转调宿主（user 消息视图，chars/4
 				timestamp: 0,
 			});
 			expect(estimateTokens(text)).toBe(hostValue);
+			// 口径绑定断言（design D4 第 2 层）：绑定宿主公开导出口径（上游原样
+			// chars/4）；运行态经本地 patch 已切 CJK 口径，上游采纳 PR 后本组
+			// 断言须同步更新——红 = 上游演进信号，是特性不是缺陷。
 			expect(estimateTokens(text)).toBe(Math.ceil(text.length / 4));
 		});
 	}
@@ -41,6 +44,9 @@ describe("estimateTokens — 文本级转调宿主（user 消息视图，chars/4
 			timestamp: 0,
 		});
 		expect(estimateTokens(text)).toBe(hostValue);
+		// 口径绑定断言（design D4 第 2 层）：绑定宿主公开导出口径（上游原样
+		// chars/4）；运行态经本地 patch 已切 CJK 口径，上游采纳 PR 后本组
+		// 断言须同步更新——红 = 上游演进信号，是特性不是缺陷。
 		expect(estimateTokens(text)).toBe(1000);
 	});
 });

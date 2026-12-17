@@ -5,7 +5,10 @@
  * （实参为仅含该文本的 user 消息视图），消息级 estimateTokensForMessage
  * 直接透传宿主函数（同一引用，不改写其规则）。估算规则随宿主实现
  * （chars/4，按消息角色计字符，含图片与工具调用规则），shared-utils
- * 不自持字符估算实现；对纯文本返回值与自持时代（ceil(len/4)）逐值相同。
+ * 不自持字符估算实现。「对纯文本返回值与自持时代（ceil(len/4)）逐值
+ * 相同」仅就宿主公开导出口径（上游原样 chars/4）而言，并随宿主演进：
+ * 运行态经宿主 bundle 内本地 patch 已切 CJK 口径（中文不再按 chars/4
+ * 低估），上游采纳 CJK 估算后口径随之统一。
  *
  * 消费方：pi-context-manager（distill/processor/collect/payload）、
  * pi-shepherd（context-restore 预算）等。SHALL 经本入口取用：
