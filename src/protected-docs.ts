@@ -6,7 +6,7 @@
  *   2. openspec 变更决策 — 仅 openspec/changes/{change}/design.md（proposal/tasks/specs 不保护，旧快照负资产）
  *   3. 架构宪法文档   — docs/agent/ 前缀下的 adr/、adr-archive/、ADR.md、INVARIANTS.md、designs/
  *
- * 消费方：pi-context-manager（aging 豁免）、pi-shepherd（compact 回补）。
+ * 消费方：pi-context-manager（aging 豁免）、pi-shepherd（compact 回补）、pi-smart-compact（压缩保留判定排除）。
  * 清单匹配逻辑 SHALL 仅存在于此，下游引用而非复制正则。
  * 纯字符串函数、零依赖；兼容 / 与 \ 分隔符及绝对/相对路径。
  */
