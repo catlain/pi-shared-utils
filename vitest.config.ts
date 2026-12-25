@@ -7,9 +7,10 @@ const ROOT = path.resolve(__dirname, "../..");
 export default defineConfig({
 	resolve: {
 		alias: {
-			// §0（context-panel-request-basis-estimator D9）：tokens.ts 转调宿主后
-			// barrel 首次携带宿主运行时导入，测试加载期需可解析宿主包——
-			// 经簇基座 resolveAliases 解析到簇根 _sdk-link（沿用其校验）
+			// tokens.ts 惰性绑定宿主 SDK 后，barrel 加载期不再需要宿主（不变量，
+			// 回归：__tests__/tokens-lazy-host.test.ts）；本 alias 服务于预热 import()
+			// 与测试对宿主函数的直接核对——经簇基座 resolveAliases 解析到簇根
+			// _sdk-link（沿用其校验）
 			...resolveAliases({ "@earendil-works/pi-coding-agent": true }),
 			"pi-shared-utils": path.resolve(ROOT, "packages/pi-shared-utils/src/index"),
 			"@pi-atelier/shared-utils": path.resolve(ROOT, "packages/pi-shared-utils/src/index"),

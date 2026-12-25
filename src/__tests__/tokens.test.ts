@@ -51,9 +51,12 @@ describe("estimateTokens — 文本级转调宿主（user 消息视图，chars/4
 	});
 });
 
-describe("estimateTokensForMessage — 消息级透传宿主", () => {
-	it("与宿主导出为同一引用", () => {
-		expect(estimateTokensForMessage).toBe(hostEstimateTokens);
+describe("estimateTokensForMessage — 消息级转调宿主", () => {
+	it("为转调宿主的委托函数（惰性绑定，不再与宿主导出同一引用）", () => {
+		expect(typeof estimateTokensForMessage).toBe("function");
+		// 与文本级入口对同一 user 视图给出一致结果：两条入口落到同一宿主估算器
+		const view = { role: "user", content: "abcd", timestamp: 0 } as unknown as HostMessage;
+		expect(estimateTokensForMessage(view)).toBe(estimateTokens("abcd"));
 	});
 
 	it("assistant：text + thinking + toolCall 三类块与宿主估算一致", () => {
