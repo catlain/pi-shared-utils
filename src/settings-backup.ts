@@ -15,7 +15,6 @@
  */
 
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { withFileLock } from "./file-lock";
 import { SETTINGS_PATH as DEFAULT_SETTINGS_PATH } from "./paths";
 import type { SchemaError } from "./project-config";

@@ -26,13 +26,13 @@ export type StructuralGuardKind = "merge-on-array" | "array-op-on-non-array";
  */
 export function buildStructuralGuardError(
 	section: string,
-	currentVal: any,
+	currentVal: unknown,
 	kind: StructuralGuardKind,
 ): SchemaError {
 	const actualType = currentVal === null ? "null" : Array.isArray(currentVal) ? "array" : typeof currentVal;
 	const lengthHint = Array.isArray(currentVal) ? `（${currentVal.length} 项）` : "";
 	const howTo =
-		'【正确姿势】patch 使用数组操作键：{"addItem": …} 添加、{"removeItem": "npm:pkg 或 {"source": …}"} 删除、' +
+		'【正确姿势】patch 使用数组操作键：{"addItem": …} 添加、{"removeItem": "npm:pkg"} 或 {"removeItem": {"source": …}} 删除、' +
 		'{"replaceItem": {"match": …, "replacement": …}} 替换（section 当前值必须是数组）；';
 	const recovery =
 		'【污染恢复】若 section 已被污染成对象形态（如 {"0": …}），可用 settings-list-backups 查看备份、' +
