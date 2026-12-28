@@ -21,6 +21,7 @@ import { SETTINGS_PATH as DEFAULT_SETTINGS_PATH } from "./paths";
 import type { SchemaError } from "./project-config";
 import { applyArrayPatch, isArrayPatch } from "./settings-array";
 import { rotateBackups } from "./settings-backup-rollback";
+import { buildStructuralGuardError } from "./settings-backup-guard";
 import { createBackup, getDefaultBackupDir, readFull, writeFull } from "./settings-backup-utils";
 
 export type { BackupEntry, RollbackOptions } from "./settings-backup-rollback";
@@ -51,50 +52,6 @@ export interface PatchBackupResult<T extends object> {
 }
 
 // rotateBackups / rollbackSettings / listBackups 已拆分到 settings-backup-rollback.ts
-
-// ── 结构设防（design D1/D2，恒生效、不受 validate 开关控制） ──
-
-/** 构造结构设防拒绝错误（文案四要素：当前形态 / 拒绝原因 / 正确姿势 / 污染恢复）。kind 对应判定①/② */
-function buildStructuralGuardError(
-	section: string,
-	currentVal: any,
-	kind: "merge-on-array" | "array-op-on-non-array",
-): SchemaError {
-	const actualType = currentVal === null ? "null" : Array.isArray(currentVal) ? "array" : typeof currentVal;
-	const lengthHint = Array.isArray(currentVal) ? `（${currentVal.length} 项）` : "";
-	const howTo =
-		'【正确姿势】patch 使用数组操作键：{"addItem": …} 添加、{"removeItem": "npm:pkg 或 {"source": …}"} 删除、' +
-		'{"replaceItem": {"match": …, "replacement": …}} 替换（section 当前值必须是数组）；';
-	const recovery =
-		'【污染恢复】若 section 已被污染成对象形态（如 {"0": …}），可用 settings-list-backups 查看备份、' +
-		"settings_rollback 回滚，或手工编辑 settings.json 修复后再操作。";
-
-	if (kind === "array-op-on-non-array") {
-		return {
-			section,
-			key: section,
-			expectedType: "array",
-			actualType,
-			description:
-				`配置 "${section}" 结构设防拒绝：【当前形态】section 当前值是 ${actualType}（非数组形态）；` +
-				"【拒绝原因】patch 含数组操作键（addItem/removeItem/replaceItem），数组操作只能作用于数组 section，" +
-				"继续执行会以空数组/defaults 为基线整体覆盖、丢弃现有数据；" +
-				howTo + recovery,
-		};
-	}
-	// merge-on-array：section 是数组 + patch 无操作键
-	return {
-		section,
-		key: section,
-		expectedType: "object",
-		actualType: "array",
-		description:
-			`配置 "${section}" 结构设防拒绝：【当前形态】section 当前值是数组${lengthHint}；` +
-			"【拒绝原因】patch 不含任何数组操作键（addItem/removeItem/replaceItem），按对象 merge 处理会把数组" +
-			'展开成 {"0": …} 的对象形态、污染配置；' +
-			howTo + recovery,
-	};
-}
 
 // ── API ─────────────────────────────────────────────────
 
