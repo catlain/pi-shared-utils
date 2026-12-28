@@ -3,6 +3,11 @@
  *
  * 支持 packages / extensions / skills 等数组类型 section 的增删改。
  * 匹配规则：对象按 source 字段匹配，字符串按精确匹配。
+ *
+ * 结构设防：patch 含操作键（addItem/removeItem/replaceItem）时，要求 section 当前值是数组——
+ * patchSettingsSectionWithBackup 对「存在但非数组」的 section 直接报错拒绝、不写盘；
+ * patch 无操作键时不会走数组分支，对「当前值已是数组」的 section 也直接报错拒绝、不写盘，
+ * 防止数组被对象 merge 展开成 {"0":…} 形态污染配置（两向设防恒生效，不受 validate 开关控制）。
  */
 
 // ── 类型 ─────────────────────────────────────────────────

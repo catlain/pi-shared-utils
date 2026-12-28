@@ -52,6 +52,50 @@ export interface PatchBackupResult<T extends object> {
 
 // rotateBackups / rollbackSettings / listBackups 已拆分到 settings-backup-rollback.ts
 
+// ── 结构设防（design D1/D2，恒生效、不受 validate 开关控制） ──
+
+/** 构造结构设防拒绝错误（文案四要素：当前形态 / 拒绝原因 / 正确姿势 / 污染恢复）。kind 对应判定①/② */
+function buildStructuralGuardError(
+	section: string,
+	currentVal: any,
+	kind: "merge-on-array" | "array-op-on-non-array",
+): SchemaError {
+	const actualType = currentVal === null ? "null" : Array.isArray(currentVal) ? "array" : typeof currentVal;
+	const lengthHint = Array.isArray(currentVal) ? `（${currentVal.length} 项）` : "";
+	const howTo =
+		'【正确姿势】patch 使用数组操作键：{"addItem": …} 添加、{"removeItem": "npm:pkg 或 {"source": …}"} 删除、' +
+		'{"replaceItem": {"match": …, "replacement": …}} 替换（section 当前值必须是数组）；';
+	const recovery =
+		'【污染恢复】若 section 已被污染成对象形态（如 {"0": …}），可用 settings-list-backups 查看备份、' +
+		"settings_rollback 回滚，或手工编辑 settings.json 修复后再操作。";
+
+	if (kind === "array-op-on-non-array") {
+		return {
+			section,
+			key: section,
+			expectedType: "array",
+			actualType,
+			description:
+				`配置 "${section}" 结构设防拒绝：【当前形态】section 当前值是 ${actualType}（非数组形态）；` +
+				"【拒绝原因】patch 含数组操作键（addItem/removeItem/replaceItem），数组操作只能作用于数组 section，" +
+				"继续执行会以空数组/defaults 为基线整体覆盖、丢弃现有数据；" +
+				howTo + recovery,
+		};
+	}
+	// merge-on-array：section 是数组 + patch 无操作键
+	return {
+		section,
+		key: section,
+		expectedType: "object",
+		actualType: "array",
+		description:
+			`配置 "${section}" 结构设防拒绝：【当前形态】section 当前值是数组${lengthHint}；` +
+			"【拒绝原因】patch 不含任何数组操作键（addItem/removeItem/replaceItem），按对象 merge 处理会把数组" +
+			'展开成 {"0": …} 的对象形态、污染配置；' +
+			howTo + recovery,
+	};
+}
+
 // ── API ─────────────────────────────────────────────────
 
 /**
@@ -82,11 +126,16 @@ export function patchSettingsSectionWithBackup<T extends object>(
 
 	// ── 数组 patch 分支 ──
 	if (isArrayPatch(patch)) {
-		const currentArr: any[] = Array.isArray(settings[section])
-			? settings[section]
-			: Array.isArray(defaults)
-				? defaults
-				: [];
+		// 结构判定②（形态 D 设防，design D2）：section 存在且当前值非数组 → 拒绝：不写盘、无备份、原值不变
+		// （null !== undefined 视为存在；设防恒生效、不受 validate 开关控制）
+		const currentVal = settings[section];
+		if (currentVal !== undefined && !Array.isArray(currentVal)) {
+			const errors: SchemaError[] = [buildStructuralGuardError(section, currentVal, "array-op-on-non-array")];
+			return { config: currentVal as unknown as T, errors };
+		}
+		// 三元回退链已收窄（design D3）：仅「section 不存在 → defaults 数组或 []」新建基线；
+		// 「存在但非数组」在上方判定②被拒绝，不再回退 []
+		const currentArr: any[] = currentVal !== undefined ? currentVal : Array.isArray(defaults) ? defaults : [];
 		const mergedArr = applyArrayPatch(currentArr, patch);
 
 		// 备份
@@ -113,6 +162,14 @@ export function patchSettingsSectionWithBackup<T extends object>(
 
 	// ── 对象 merge 分支（原有逻辑） ──
 	const current = settings[section] ?? {};
+
+	// 结构判定①（形态 A/B 设防，design D1）：section 当前值已是数组 ∧ patch 无操作键
+	// （能走到对象分支即 isArrayPatch(patch) === false，即 patch 无操作键）
+	// → 对象 merge 会把数组展开成对象形态，拒绝：不写盘、无备份（设防恒生效、不受 validate 开关控制）
+	if (Array.isArray(current)) {
+		const errors: SchemaError[] = [buildStructuralGuardError(section, current, "merge-on-array")];
+		return { config: { ...defaults, ...current } as T, errors };
+	}
 
 	// 2. 计算合并后的配置（用于校验）
 	const merged: Record<string, any> = { ...current };
