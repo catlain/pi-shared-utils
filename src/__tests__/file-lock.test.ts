@@ -108,6 +108,25 @@ describe("acquireLock", () => {
 		expect(mockRmdirSync).not.toHaveBeenCalled();
 	});
 
+	it("timeout error carries structured name FileLockTimeoutError with intact message", () => {
+		mockMkdirSync.mockImplementation(() => {
+			throw EEXIST_ERROR;
+		});
+		mockStatSync.mockReturnValue(makeRecentStat());
+
+		let caught: unknown;
+		try {
+			acquireLock("/tmp/test.lock");
+		} catch (err) {
+			caught = err;
+		}
+
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).name).toBe("FileLockTimeoutError");
+		// message 逐字符保持既有整句（与 :104 既有断言同一文案）
+		expect((caught as Error).message).toBe("无法获取文件锁: /tmp/test.lock.lock（尝试 50 次后超时）");
+	});
+
 	it("keeps retrying when stale lock removal fails (directory busy)", () => {
 		// 过时锁删不掉（EBUSY / ENOTEMPTY）→ 不得上抛，视为仍被占用继续重试
 		mockMkdirSync

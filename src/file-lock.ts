@@ -58,7 +58,12 @@ export function acquireLock(filePath: string): void {
 			}
 		}
 	}
-	throw new Error(`无法获取文件锁: ${lockDir}（尝试 ${LOCK_MAX_ATTEMPTS} 次后超时）`);
+	// 结构化标识 name: "FileLockTimeoutError"：供消费方按 name 精确判定（跨副本免疫，
+	// class 子类的 instanceof 在多副本环境会失效）。message 逐字符保持既有整句——
+	// 既有断言面与消费方的文案判定（includes 兜底）都锚在它上面。
+	throw Object.assign(new Error(`无法获取文件锁: ${lockDir}（尝试 ${LOCK_MAX_ATTEMPTS} 次后超时）`), {
+		name: "FileLockTimeoutError",
+	});
 }
 
 export function releaseLock(filePath: string): void {
@@ -72,4 +77,17 @@ export function withFileLock<T>(filePath: string, fn: () => T): T {
 	} finally {
 		releaseLock(filePath);
 	}
+}
+
+/**
+ * 判定一个错误是否为文件锁超时错误（单源 helper，双通道判定）。
+ *
+ * ① 精确通道：`name === "FileLockTimeoutError"` —— 本模块 1.13.0+ 抛出的超时错误带此结构化标识；
+ * ② 兜底通道：message 含既有文案「无法获取文件锁」 —— 兼容簇内残留的旧版副本抛出的
+ *    无 name 同文案错误（旧副本消费新判定时仍命中，行为与升级前一致）。
+ *
+ * 非 Error 输入（字符串 / null 等）一律返回 false。
+ */
+export function isLockTimeoutError(err: unknown): boolean {
+	return err instanceof Error && (err.name === "FileLockTimeoutError" || err.message.includes("无法获取文件锁"));
 }
