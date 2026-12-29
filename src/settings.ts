@@ -3,9 +3,11 @@
  *
  * 所有扩展共享同一份 ~/.pi/agent/settings.json，通过 namespace 区分各扩展的配置段。
  * 用法：
- *   import { getSettingsSection, patchSettingsSection } from "@pi-atelier/shared-utils";
+ *   import { getSettingsSection, patchSettingsSectionWithBackup } from "@pi-atelier/shared-utils";
  *   const cfg = getSettingsSection("context", defaults);
- *   patchSettingsSection("context", { distillThreshold: 3000 });
+ *   patchSettingsSectionWithBackup("context", { distillThreshold: 3000 }, defaults);
+ *
+ * patchSettingsSection 已 @deprecated（1.14.0）——写 settings.json 一律走 WithBackup 版（带文件锁 + 备份）。
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
