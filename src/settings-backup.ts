@@ -102,17 +102,12 @@ export function patchSettingsSectionWithBackup<T extends object>(
 			rotateBackups(backupDir, maxBackups);
 		}
 
-		// 加锁写入
-		if (settingsPath) {
-			withFileLock(settingsPath, () => {
-				const latest = readFull(settingsPath);
-				latest[section] = mergedArr;
-				writeFull(settingsPath, latest);
-			});
-		} else {
-			settings[section] = mergedArr;
-			writeFull(settingsPath, settings);
-		}
+		// 加锁写入（settingsPath 单点解析恒有值，恒经锁，无缺省直写分支）
+		withFileLock(settingsPath, () => {
+			const latest = readFull(settingsPath);
+			latest[section] = mergedArr;
+			writeFull(settingsPath, latest);
+		});
 
 		return { config: mergedArr as unknown as T, errors: [], backupPath };
 	}
@@ -172,18 +167,13 @@ export function patchSettingsSectionWithBackup<T extends object>(
 		rotateBackups(backupDir, maxBackups);
 	}
 
-	// 5. 加锁写入（与 pi SettingsManager 互斥）
-	if (settingsPath) {
-		withFileLock(settingsPath, () => {
-			// 重新读取（可能在等锁期间被其他进程修改）
-			const latest = readFull(settingsPath);
-			latest[section] = merged;
-			writeFull(settingsPath, latest);
-		});
-	} else {
-		settings[section] = merged;
-		writeFull(settingsPath, settings);
-	}
+	// 5. 加锁写入（与 pi SettingsManager 互斥；settingsPath 恒有值，恒经锁，无缺省直写分支）
+	withFileLock(settingsPath, () => {
+		// 重新读取（可能在等锁期间被其他进程修改）
+		const latest = readFull(settingsPath);
+		latest[section] = merged;
+		writeFull(settingsPath, latest);
+	});
 
 	// 6. 返回合并后的配置
 	const finalConfig = { ...defaults, ...merged } as T;

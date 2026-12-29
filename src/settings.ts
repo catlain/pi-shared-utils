@@ -49,6 +49,7 @@ export function getSettingsSection<T extends object>(section: string, defaults: 
  * @param section - settings.json 中的顶层 key
  * @param patch - 要修改的字段（部分对象）
  * @returns 更新后的完整配置
+ * @deprecated 无锁直写，勿用。统一改用 {@link patchSettingsSectionWithBackup} —— settings.json 写入唯一入口（带文件锁 + 备份 + 校验，与 pi SettingsManager 互斥）。仅保留兼容，签名不变。
  */
 export function patchSettingsSection<T extends object>(
 	section: string,
@@ -87,6 +88,7 @@ export function getSettingsValue<T>(path: string, fallback: T): T {
  *
  * @param path - 点分隔的路径，如 "recording.enabled"
  * @param value - 要写入的值
+ * @deprecated 无锁直写，勿用。settings.json 写入唯一入口是 {@link patchSettingsSectionWithBackup}（带文件锁 + 备份 + 校验，与 pi SettingsManager 互斥）。仅保留兼容，签名不变。
  */
 export function setSettingsValue<T>(path: string, value: T): void {
 	const settings = readFull();
