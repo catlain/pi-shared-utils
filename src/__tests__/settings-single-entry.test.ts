@@ -4,13 +4,16 @@
  * ① 旧写入接口（patchSettingsSection / setSettingsValue）经 barrel 仍按签名导出（@deprecated 仅 JSDoc 标注，运行时无痕迹，故无行为断言）
  * ② 锁路径回归：对象 patch 命中 withFileLock 且写入生效
  * ③ else 拉平回归：数组 patch 与对象 patch 各命中 withFileLock 一次——settingsPath 单点解析恒经锁，无缺省直写分支
+ * ④ 静态断言（防回归，同型 env-and-status 测试⑤）：settings-backup.ts 源码无 falsy else 直写分支——
+ *    spy 行为断言对 else 分支重现无检出力（else 直写不经过 withFileLock，spy 计数不减），故读源码文本直接断言
  *
+ * 纪律：所有 patchSettingsSectionWithBackup 调用显式传 { settingsPath } 指向临时目录，
  * 纪律：所有 patchSettingsSectionWithBackup 调用显式传 { settingsPath } 指向临时目录，
  * backupDir 缺省由 settingsPath 目录派生（同样落在临时目录），不触碰真实 ~/.pi/agent/settings.json。
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as barrel from "../index";
 import * as fileLock from "../file-lock";
@@ -116,6 +119,30 @@ describe("settings-single-entry", () => {
 			);
 			expect(spy).toHaveBeenCalledTimes(2);
 			expect(readTestSettings().y).toEqual({ a: 2 });
+		});
+
+		// ── ④ 静态断言：无 falsy else 直写分支（防回归） ────
+
+		it("settings-backup.ts 源码无 falsy else 直写分支（读源码文本，同型 env-and-status 测试⑤）", () => {
+			const src = readFileSync(resolve(__dirname, "../settings-backup.ts"), "utf-8");
+
+			// 特征一：else 直写语句原文签名（151468e 已删的两处死代码——直写整个旧读对象 settings，
+			// 现态锁内写回只允许写重读的 latest）
+			expect(src).not.toMatch(/writeFull\(settingsPath,\s*settings\)/);
+
+			// 特征二：falsy 守卫分支特征——settingsPath 单点解析恒有值
+			// （options?.settingsPath ?? DEFAULT_SETTINGS_PATH），不应再有 if (settingsPath) 条件分支
+			expect(src).not.toMatch(/if\s*\(\s*settingsPath\s*\)/);
+
+			// 结构断言：withFileLock 恰 2 处（数组分支 + 对象分支），writeFull 恰 2 处，
+			// 且每处 writeFull 都落在某个 withFileLock 之后（锁内重读→写回的回调体）
+			const lockIdx = [...src.matchAll(/withFileLock\(/g)].map((m) => m.index);
+			const writeIdx = [...src.matchAll(/writeFull\(/g)].map((m) => m.index);
+			expect(lockIdx).toHaveLength(2);
+			expect(writeIdx).toHaveLength(2);
+			for (const wi of writeIdx) {
+				expect(lockIdx.some((li) => li < wi)).toBe(true);
+			}
 		});
 	});
 });
