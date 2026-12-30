@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createBackupTestkit } from "./settings-backup-testkit";
 
 // readdirSync 透传包装（真实实现不变），供备份目录读失败用例定向注入
 vi.mock("node:fs", async (importOriginal) => {
@@ -30,16 +31,13 @@ const TEST_BACKUP_DIR = join(TEST_DIR, "settings-backup");
 const { patchSettingsSectionWithBackup, rollbackSettings, listBackups } = await import("../settings-backup");
 const { rotateBackups } = await import("../settings-backup-rollback");
 
-// ── 测试辅助 ────────────────────────────────────────────
+// ── 测试辅助（单源化：settings-backup-testkit，§2b.1）────────────
 
-function writeTestSettings(content: Record<string, any>) {
-	mkdirSync(TEST_DIR, { recursive: true });
-	writeFileSync(TEST_SETTINGS, JSON.stringify(content, null, 2));
-}
-
-function cleanupTestDir() {
-	if (existsSync(TEST_DIR)) rmSync(TEST_DIR, { recursive: true });
-}
+const { writeTestSettings, cleanupTestDir } = createBackupTestkit({
+	testDir: TEST_DIR,
+	settingsPath: TEST_SETTINGS,
+	backupDir: TEST_BACKUP_DIR,
+});
 
 /** 定向注入 readdirSync 失败（指定 errno code），返回恢复透传的清理函数（finally 调用） */
 function injectReaddirFailure(code: string, message: string): () => void {

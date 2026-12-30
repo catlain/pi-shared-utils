@@ -9,6 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createBackupTestkit } from "./settings-backup-testkit";
 
 const TEST_DIR = join(tmpdir(), `pi-settings-array-remove-replace-test-${process.pid}`);
 const TEST_SETTINGS = join(TEST_DIR, "settings.json");
@@ -16,10 +17,13 @@ const TEST_BACKUP_DIR = join(TEST_DIR, "settings-backup");
 
 const { patchSettingsSectionWithBackup } = await import("../settings-backup");
 
-function writeTestSettings(content: Record<string, any>) {
-	mkdirSync(TEST_DIR, { recursive: true });
-	writeFileSync(TEST_SETTINGS, JSON.stringify(content, null, "\t"));
-}
+// 测试辅助（单源化：settings-backup-testkit，§2b.1；tab 缩进为 array 系原行为）
+const { writeTestSettings } = createBackupTestkit({
+	testDir: TEST_DIR,
+	settingsPath: TEST_SETTINGS,
+	backupDir: TEST_BACKUP_DIR,
+	writeIndent: "\t",
+});
 
 beforeEach(() => {
 	mkdirSync(TEST_DIR, { recursive: true });
