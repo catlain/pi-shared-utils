@@ -99,7 +99,7 @@ describe("rollbackSettings 新契约（settings-rollback-capability）", () => {
 		).toThrow(/备份索引 5 不存在，共 2 个/);
 	});
 
-	it("恢复前备份当前态（回滚本身可回滚）", () => {
+	it("恢复前备份当前态（回滚本身可回滚）", async () => {
 		writeTestSettings({ context: { distillThreshold: 5000 } });
 
 		patchSettingsSectionWithBackup(
@@ -108,6 +108,8 @@ describe("rollbackSettings 新契约（settings-rollback-capability）", () => {
 			{ distillThreshold: 5000 },
 			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
 		);
+		// 备份文件名毫秒级：与上一次 createBackup 隔开，防同毫秒同名覆盖
+		await new Promise((r) => setTimeout(r, 10));
 
 		// 当前态 = 8000；回滚到 5000
 		const result = rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
@@ -120,7 +122,7 @@ describe("rollbackSettings 新契约（settings-rollback-capability）", () => {
 		expect(result.restoredFrom).not.toBe(latest.path);
 	});
 
-	it("恒经文件锁（回滚写回发生在锁回调内）", () => {
+	it("恒经文件锁（回滚写回发生在锁回调内）", async () => {
 		writeTestSettings({ context: { distillThreshold: 5000 } });
 		patchSettingsSectionWithBackup(
 			"context",
@@ -128,6 +130,8 @@ describe("rollbackSettings 新契约（settings-rollback-capability）", () => {
 			{ distillThreshold: 5000 },
 			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
 		);
+		// 备份文件名毫秒级：与上一次 createBackup 隔开，防同毫秒同名覆盖
+		await new Promise((r) => setTimeout(r, 10));
 
 		let wroteInsideLock = false;
 		// 先 patch（走透传真实锁）再注册 Once → 只拦截 rollback 的那次锁调用
