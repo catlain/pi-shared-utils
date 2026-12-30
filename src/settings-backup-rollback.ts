@@ -38,7 +38,11 @@ export interface RollbackResult {
 	previousBackupPath?: string;
 }
 
-/** 清理超出 maxBackups 的旧备份 */
+/**
+ * 清理超出 maxBackups 的旧备份
+ *
+ * @throws 备份目录读取失败时透传 `BackupDirReadError`（经 listBackups）
+ */
 export function rotateBackups(backupDir: string, maxBackups: number): void {
 	if (!existsSync(backupDir)) return;
 	const backups = listBackups({ backupDir });
@@ -57,6 +61,7 @@ export function rotateBackups(backupDir: string, maxBackups: number): void {
  * @param options - 路径与选份选项
  * @returns 被恢复备份路径 + 恢复前当前态备份路径
  * @throws 无备份时抛 `无可用备份`；index 越界时抛含请求索引与可用总数的错误
+ * @throws 备份目录读取失败时透传 `BackupDirReadError`（listBackups）
  */
 export function rollbackSettings(options?: RollbackOptions): RollbackResult {
 	const settingsPath = options?.settingsPath ?? DEFAULT_SETTINGS_PATH;
@@ -91,6 +96,9 @@ export function rollbackSettings(options?: RollbackOptions): RollbackResult {
 
 /**
  * 列出所有备份（按时间倒序，最新的在前）
+ *
+ * @throws 目录读取失败（ENOENT 以外，如 EACCES / EBUSY）时抛 `BackupDirReadError`；
+ *   目录不存在与 ENOENT 竞态返回空数组、不抛
  */
 export function listBackups(options?: RollbackOptions): BackupEntry[] {
 	const settingsPath = options?.settingsPath ?? DEFAULT_SETTINGS_PATH;
@@ -123,7 +131,12 @@ export function listBackups(options?: RollbackOptions): BackupEntry[] {
 			.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
 
 		return files;
-	} catch {
-		return [];
+	} catch (err) {
+		// ENOENT（existsSync 后目录被并发删除的竞态）吞掉返回空；其余显式抛错（fail-loud，ADR-0056）
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+		throw Object.assign(
+			new Error(`备份目录读取失败：${backupDir}（${err instanceof Error ? err.message : String(err)}）`),
+			{ name: "BackupDirReadError" },
+		);
 	}
 }

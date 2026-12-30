@@ -85,7 +85,6 @@ describe("rollbackSettings 新契约（settings-rollback-capability）", () => {
 			{ distillThreshold: 5000 },
 			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
 		);
-		await new Promise((r) => setTimeout(r, 10));
 		patchSettingsSectionWithBackup(
 			"context",
 			{ distillThreshold: 7000 },
@@ -130,8 +129,6 @@ describe("rollbackSettings 新契约（settings-rollback-capability）", () => {
 			{ distillThreshold: 5000 },
 			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
 		);
-		// 备份文件名毫秒级：与上一次 createBackup 隔开，防同毫秒同名覆盖
-		await new Promise((r) => setTimeout(r, 10));
 
 		let wroteInsideLock = false;
 		// 先 patch（走透传真实锁）再注册 Once → 只拦截 rollback 的那次锁调用

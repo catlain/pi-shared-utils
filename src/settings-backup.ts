@@ -65,6 +65,7 @@ export interface PatchBackupResult<T extends object> {
  * @param options - 备份和校验选项
  * @returns 合并后的配置 + 校验错误
  * @throws 文件锁获取超时（其他进程持锁时忙等耗尽）时上抛带 `FileLockTimeoutError` name 标识的 Error（fail-closed：不静默、不假成功；判定用 isLockTimeoutError，见 ./file-lock）
+ * @throws 备份目录读取失败时透传 `BackupDirReadError`（备份步经 `rotateBackups` 传播；目标文件不存在或 `backup: false` 时不走备份步、不抛）
  */
 export function patchSettingsSectionWithBackup<T extends object>(
 	section: string,
