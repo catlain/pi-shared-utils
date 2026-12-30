@@ -23,7 +23,7 @@ import { rotateBackups } from "./settings-backup-rollback";
 import { buildStructuralGuardError } from "./settings-backup-guard";
 import { createBackup, getDefaultBackupDir, readFull, writeFull } from "./settings-backup-utils";
 
-export type { BackupEntry, RollbackOptions } from "./settings-backup-rollback";
+export type { BackupEntry, RollbackOptions, RollbackResult } from "./settings-backup-rollback";
 export { listBackups, rollbackSettings } from "./settings-backup-rollback";
 
 // ── 类型 ─────────────────────────────────────────────────

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-// 测试前先 mock paths 模块的 SETTINGS_PATH
+// 路径常量指向 tmpdir 沙箱（TEST_DIR），不读全局 settings.json
+// （原文注释「测试前先 mock paths 模块」为陈旧记录：本文件无模块级 mock，以代码为准）
 const TEST_DIR = join(tmpdir(), `pi-settings-backup-test-${process.pid}`);
 const TEST_SETTINGS = join(TEST_DIR, "settings.json");
 const TEST_BACKUP_DIR = join(TEST_DIR, "settings-backup");
@@ -340,7 +341,7 @@ describe("settings-backup", () => {
 			expect(() => rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR })).toThrow(/无可用备份/);
 		});
 
-		it("回滚后删除已恢复的备份", () => {
+		it("回滚后备份仍在（已恢复的备份不销毁）", () => {
 			writeTestSettings({ context: { distillThreshold: 5000 } });
 
 			patchSettingsSectionWithBackup(
@@ -352,10 +353,14 @@ describe("settings-backup", () => {
 			expect(countBackups()).toBe(1);
 
 			rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
-			expect(countBackups()).toBe(0);
+			// 被恢复的备份（5000 那份）不销毁；恢复前当前态（8000）自动入备份 → 共 2 份
+			expect(countBackups()).toBe(2);
+			const restoredBackup = listBackups({ backupDir: TEST_BACKUP_DIR })[1];
+			expect(existsSync(restoredBackup.path)).toBe(true);
+			expect(JSON.parse(readFileSync(restoredBackup.path, "utf-8")).context.distillThreshold).toBe(5000);
 		});
 
-		it("连续两次回滚（第二次无备份应抛错）", async () => {
+		it("同一 index 连续两次回滚结果确定且快照数不减", async () => {
 			writeTestSettings({ context: { distillThreshold: 5000 } });
 
 			patchSettingsSectionWithBackup(
@@ -372,18 +377,17 @@ describe("settings-backup", () => {
 				{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
 			);
 
-			// 第一次回滚：7000 → 6000
+			// 第一次回滚（index 0）：7000 → 6000，恢复前当前态 7000 自动入备份
 			rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
 			expect(readTestSettings().context.distillThreshold).toBe(6000);
-			expect(countBackups()).toBe(1);
+			const countAfterFirst = countBackups();
+			expect(countAfterFirst).toBe(3);
 
-			// 第二次回滚：6000 → 5000
+			await new Promise((r) => setTimeout(r, 10));
+			// 第二次回滚（同 index 0）：恢复第一次恢复前自动备份的当前态 → 回到 7000，快照数不减
 			rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
-			expect(readTestSettings().context.distillThreshold).toBe(5000);
-			expect(countBackups()).toBe(0);
-
-			// 第三次回滚：无备份，抛错
-			expect(() => rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR })).toThrow();
+			expect(readTestSettings().context.distillThreshold).toBe(7000);
+			expect(countBackups()).toBeGreaterThanOrEqual(countAfterFirst);
 		});
 
 		it("回滚不影响备份目录外的文件", () => {
