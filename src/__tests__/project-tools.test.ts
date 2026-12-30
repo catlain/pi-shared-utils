@@ -1,8 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SETTINGS_PATH } from "../paths";
 
 // ── 沙箱隔离（vi.hoisted 在模块 import 前执行）──────────
 vi.hoisted(() => {
@@ -11,59 +7,25 @@ vi.hoisted(() => {
 	const uniq = require("node:crypto").randomUUID().slice(0, 8);
 	process.env.PI_AGENT_DIR = require("node:path").join(require("node:os").tmpdir(), `pi-shared-utils-sandbox-${uniq}`);
 });
-import { clearProjectSettingsCache } from "../project-config";
 import { getDisabledMcpServers, getEffectiveToolFilter, getEnabledTools } from "../project-tools";
+import { createProjectTestkit } from "./project-config-testkit";
 
-const TEST_DIR = join(process.env.PI_AGENT_DIR as string, "pi-shared-utils-tools-test");
-
-// ── 测试辅助 ────────────────────────────────────────────
-
-function createProjectSettings(dir: string, content: Record<string, any>) {
-	const piDir = join(dir, ".pi");
-	mkdirSync(piDir, { recursive: true });
-	writeFileSync(join(piDir, "settings.json"), JSON.stringify(content, null, 2));
-}
-
-function cleanupDir(dir: string) {
-	if (existsSync(dir)) rmSync(dir, { recursive: true });
-}
-
-
-// ── 沙箱防护：确认所有路径都落在沙箱内，绝不触碰真身 ────
-const SANDBOX_AGENT_DIR = join(process.env.PI_AGENT_DIR as string);
-const REAL_AGENT_DIR = join(homedir(), ".pi", "agent");
-
-function assertSandbox() {
-	mkdirSync(SANDBOX_AGENT_DIR, { recursive: true });
-	if (!SETTINGS_PATH.startsWith(SANDBOX_AGENT_DIR) || SETTINGS_PATH.startsWith(REAL_AGENT_DIR)) {
-		throw new Error(
-			`沙箱失效：SETTINGS_PATH=${SETTINGS_PATH} 未落在沙箱 ${SANDBOX_AGENT_DIR} 内（真实全局目录=${REAL_AGENT_DIR}）。测试已中止以防覆写真实 settings.json`,
-		);
-	}
-}
-
-function mockGlobalSettings(content: Record<string, any>) {
-	assertSandbox();
-	const original = existsSync(SETTINGS_PATH) ? readFileSync(SETTINGS_PATH, "utf-8") : "{}";
-	writeFileSync(SETTINGS_PATH, JSON.stringify(content, null, 2));
-	return () => writeFileSync(SETTINGS_PATH, original);
-}
+const { TEST_DIR, createProjectSettings, mockGlobalSettings, resetTestDir, cleanupTestDir, removeSandbox } = createProjectTestkit({
+	testDirName: "pi-shared-utils-tools-test",
+});
 
 // ── 测试 ─────────────────────────────────────────────────
 
 afterAll(() => {
-	rmSync(SANDBOX_AGENT_DIR, { recursive: true, force: true });
-	delete process.env.PI_AGENT_DIR;
+	removeSandbox();
 });
 
 describe("getDisabledMcpServers — 三层合并", () => {
 	beforeEach(() => {
-		cleanupDir(TEST_DIR);
-		clearProjectSettingsCache();
-		mkdirSync(TEST_DIR, { recursive: true });
+		resetTestDir();
 	});
 	afterEach(() => {
-		cleanupDir(TEST_DIR);
+		cleanupTestDir();
 	});
 
 	it("无项目配置时，只返回全局禁用列表", () => {
@@ -152,12 +114,10 @@ describe("getDisabledMcpServers — 三层合并", () => {
 
 describe("getEffectiveToolFilter — 三层合并", () => {
 	beforeEach(() => {
-		cleanupDir(TEST_DIR);
-		clearProjectSettingsCache();
-		mkdirSync(TEST_DIR, { recursive: true });
+		resetTestDir();
 	});
 	afterEach(() => {
-		cleanupDir(TEST_DIR);
+		cleanupTestDir();
 	});
 
 	it("无配置时返回空 filter", () => {
@@ -180,12 +140,10 @@ describe("getEffectiveToolFilter — 三层合并", () => {
 
 describe("getEnabledTools — 三层合并", () => {
 	beforeEach(() => {
-		cleanupDir(TEST_DIR);
-		clearProjectSettingsCache();
-		mkdirSync(TEST_DIR, { recursive: true });
+		resetTestDir();
 	});
 	afterEach(() => {
-		cleanupDir(TEST_DIR);
+		cleanupTestDir();
 	});
 
 	const ALL_TOOLS = ["read", "write", "edit", "bash", "grep", "find"];

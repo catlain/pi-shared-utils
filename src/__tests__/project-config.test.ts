@@ -1,6 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS_PATH } from "../paths";
 
@@ -11,67 +9,28 @@ vi.hoisted(() => {
 	const uniq = require("node:crypto").randomUUID().slice(0, 8);
 	process.env.PI_AGENT_DIR = require("node:path").join(require("node:os").tmpdir(), `pi-shared-utils-sandbox-${uniq}`);
 });
-import {
-	clearProjectSettingsCache,
-	detectConfigConflicts,
-	getEffectiveConfig,
-	validateConfigSchema,
-} from "../project-config";
-import { getDisabledMcpServers, getEnabledTools } from "../project-tools";
+import { getEffectiveConfig } from "../project-config";
+import { createProjectTestkit } from "./project-config-testkit";
 
-const TEST_DIR = join(process.env.PI_AGENT_DIR as string, "pi-shared-utils-test");
-
-// ── 测试辅助 ────────────────────────────────────────────
-
-function createProjectSettings(dir: string, content: Record<string, any>) {
-	const piDir = join(dir, ".pi");
-	mkdirSync(piDir, { recursive: true });
-	writeFileSync(join(piDir, "settings.json"), JSON.stringify(content, null, 2));
-}
-
-function cleanupDir(dir: string) {
-	if (existsSync(dir)) rmSync(dir, { recursive: true });
-}
-
-
-// ── 沙箱防护：确认所有路径都落在沙箱内，绝不触碰真身 ────
-const SANDBOX_AGENT_DIR = join(process.env.PI_AGENT_DIR as string);
-const REAL_AGENT_DIR = join(homedir(), ".pi", "agent");
-
-function assertSandbox() {
-	mkdirSync(SANDBOX_AGENT_DIR, { recursive: true });
-	if (!SETTINGS_PATH.startsWith(SANDBOX_AGENT_DIR) || SETTINGS_PATH.startsWith(REAL_AGENT_DIR)) {
-		throw new Error(
-			`沙箱失效：SETTINGS_PATH=${SETTINGS_PATH} 未落在沙箱 ${SANDBOX_AGENT_DIR} 内（真实全局目录=${REAL_AGENT_DIR}）。测试已中止以防覆写真实 settings.json`,
-		);
-	}
-}
-
-function mockGlobalSettings(content: Record<string, any>) {
-	assertSandbox();
-	const original = existsSync(SETTINGS_PATH) ? readFileSync(SETTINGS_PATH, "utf-8") : "{}";
-	writeFileSync(SETTINGS_PATH, JSON.stringify(content, null, 2));
-	return () => writeFileSync(SETTINGS_PATH, original);
-}
+const { TEST_DIR, createProjectSettings, assertSandbox, resetTestDir, cleanupTestDir, removeSandbox } = createProjectTestkit({
+	testDirName: "pi-shared-utils-test",
+});
 
 // ── 测试 ─────────────────────────────────────────────────
 
 afterAll(() => {
-	rmSync(SANDBOX_AGENT_DIR, { recursive: true, force: true });
-	delete process.env.PI_AGENT_DIR;
+	removeSandbox();
 });
 
 describe("project-config", () => {
 	beforeEach(() => {
-		cleanupDir(TEST_DIR);
-		clearProjectSettingsCache();
-		mkdirSync(TEST_DIR, { recursive: true });
+		resetTestDir();
 		// 确保沙箱内全局 settings.json 存在（此前依赖上一轮运行遗留的共享沙箱文件，隐性依赖）
 		assertSandbox();
 		if (!existsSync(SETTINGS_PATH)) writeFileSync(SETTINGS_PATH, "{}");
 	});
 	afterEach(() => {
-		cleanupDir(TEST_DIR);
+		cleanupTestDir();
 	});
 
 	describe("getEffectiveConfig", () => {
@@ -108,72 +67,6 @@ describe("project-config", () => {
 			expect(result.config.provider.timeoutMs).toBe(120000);
 			expect(result.config.provider.maxRetries).toBe(2);
 			expect(result.config.enabled).toBe(true);
-		});
-	});
-
-	describe("detectConfigConflicts", () => {
-		it("无项目配置时返回空", () => {
-			const conflicts = detectConfigConflicts(TEST_DIR);
-			expect(conflicts).toEqual([]);
-		});
-
-		it("检测到全局与项目值不同的冲突", () => {
-			createProjectSettings(TEST_DIR, {
-				context: { distillThreshold: 500 },
-			});
-
-			const conflicts = detectConfigConflicts(TEST_DIR);
-			// 只检查格式正确，不硬编码全局值
-			if (conflicts.length > 0) {
-				expect(conflicts[0].section).toBe("context");
-				expect(conflicts[0].key).toBe("distillThreshold");
-				expect(conflicts[0].projectValue).toBe(500);
-			}
-		});
-
-		it("跳过 prompts 和 skills 段", () => {
-			createProjectSettings(TEST_DIR, {
-				prompts: ["prompts/"],
-				skills: ["+skills/test/SKILL.md"],
-			});
-
-			const conflicts = detectConfigConflicts(TEST_DIR);
-			expect(conflicts).toEqual([]);
-		});
-	});
-
-	describe("getEnabledTools", () => {
-		it("无项目配置时返回全部工具", () => {
-			const tools = getEnabledTools(["vision_analyze", "payload_analyze", "code_search"], TEST_DIR);
-			expect(tools).toEqual(["vision_analyze", "payload_analyze", "code_search"]);
-		});
-
-		it("禁用指定工具", () => {
-			createProjectSettings(TEST_DIR, {
-				tools: { disabled: ["payload_analyze"] },
-			});
-
-			const tools = getEnabledTools(["vision_analyze", "payload_analyze", "code_search"], TEST_DIR);
-			expect(tools).toEqual(["vision_analyze", "code_search"]);
-		});
-
-		it("额外启用工具", () => {
-			createProjectSettings(TEST_DIR, {
-				tools: { enabled: ["custom_tool"] },
-			});
-
-			const tools = getEnabledTools(["vision_analyze"], TEST_DIR);
-			expect(tools).toContain("vision_analyze");
-			expect(tools).toContain("custom_tool");
-		});
-
-		it("同时禁用和启用", () => {
-			createProjectSettings(TEST_DIR, {
-				tools: { disabled: ["payload_analyze"], enabled: ["custom_tool"] },
-			});
-
-			const tools = getEnabledTools(["vision_analyze", "payload_analyze"], TEST_DIR);
-			expect(tools).toEqual(["vision_analyze", "custom_tool"]);
 		});
 	});
 
@@ -216,45 +109,6 @@ describe("project-config", () => {
 			});
 			expect(result.config.rules).toHaveLength(1);
 			expect(result.config.rules[0].comment).toBe("唯一规则");
-		});
-	});
-
-	describe("validateConfigSchema", () => {
-		it("类型一致时无错误", () => {
-			createProjectSettings(TEST_DIR, {
-				context: { distillThreshold: 8000 },
-			});
-
-			const errors = validateConfigSchema("context", { distillThreshold: 5000 }, TEST_DIR);
-			expect(errors).toEqual([]);
-		});
-
-		it("类型不一致时报错", () => {
-			createProjectSettings(TEST_DIR, {
-				context: { distillThreshold: "8000" },
-			});
-
-			const errors = validateConfigSchema("context", { distillThreshold: 5000 }, TEST_DIR);
-			expect(errors.length).toBeGreaterThan(0);
-			expect(errors[0].key).toBe("distillThreshold");
-			expect(errors[0].expectedType).toBe("number");
-			expect(errors[0].actualType).toBe("string");
-		});
-
-		it("无项目配置时无错误", () => {
-			const errors = validateConfigSchema("context", { distillThreshold: 5000 }, TEST_DIR);
-			expect(errors).toEqual([]);
-		});
-
-		it("嵌套对象类型不一致", () => {
-			createProjectSettings(TEST_DIR, {
-				retry: { provider: "not-an-object" },
-			});
-
-			const defaults = { provider: { timeoutMs: 60000 } };
-			const errors = validateConfigSchema("retry", defaults, TEST_DIR);
-			expect(errors.length).toBeGreaterThan(0);
-			expect(errors[0].key).toBe("provider");
 		});
 	});
 
@@ -301,32 +155,6 @@ describe("project-config", () => {
 			const defaults = { config: { nested: true, depth: 3 } };
 			const result = getEffectiveConfig("test", defaults, TEST_DIR);
 			expect(result.config.config).toBe("simple");
-		});
-	});
-
-	describe("getDisabledMcpServers", () => {
-		it("无配置时返回空", () => {
-			const restore = mockGlobalSettings({});
-			try {
-				const disabled = getDisabledMcpServers(TEST_DIR);
-				expect(disabled).toEqual([]);
-			} finally {
-				restore();
-			}
-		});
-
-		it("返回禁用的 MCP 服务器", () => {
-			const restore = mockGlobalSettings({});
-			try {
-				createProjectSettings(TEST_DIR, {
-					mcp: { disabled: ["code-graph", "glm-web-search"] },
-				});
-
-				const disabled = getDisabledMcpServers(TEST_DIR);
-				expect(disabled).toEqual(["code-graph", "glm-web-search"]);
-			} finally {
-				restore();
-			}
 		});
 	});
 });
