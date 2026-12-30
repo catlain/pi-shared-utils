@@ -241,6 +241,78 @@ describe("rollbackSettings", () => {
 		expect(countBackups()).toBeGreaterThanOrEqual(countAfterFirst);
 	});
 
+	it("传 maxBackups 时恢复前备份触发轮转、目录保持上限份数", async () => {
+		writeTestSettings({ context: { distillThreshold: 5000 } });
+
+		// 预置 3 份备份（5000→6000→7000→8000 的三次 patch，每次创建 1 份）
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 6000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 7000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 8000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		// 备份文件名毫秒级（formatTimestamp = toISOString）：与上一次 createBackup 隔开，防同毫秒同名覆盖（全量并发时曾复现 expected 3 to be 2）
+		await new Promise((r) => setTimeout(r, 10));
+		expect(countBackups()).toBe(3);
+
+		// 恢复前备份当前态 → 4 份，rotateBackups 轮转到上限 2 份（删 2 份最旧）
+		rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR, maxBackups: 2 });
+		expect(countBackups()).toBe(2);
+	});
+
+	it("被恢复份为最旧且超限时被轮转清掉但本次恢复成功", async () => {
+		writeTestSettings({ context: { distillThreshold: 5000 } });
+
+		// 预置 3 份备份（同上），目标 = index 2（最旧份）
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 6000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 7000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 8000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		// 备份文件名毫秒级（formatTimestamp = toISOString）：与上一次 createBackup 隔开，防同毫秒同名覆盖（全量并发时曾复现 expected 3 to be 2）
+		await new Promise((r) => setTimeout(r, 10));
+		expect(countBackups()).toBe(3);
+		const oldestBackup = listBackups({ backupDir: TEST_BACKUP_DIR })[2];
+		const oldestContent = readFileSync(oldestBackup.path, "utf-8");
+
+		// 目标份内容先读入内存（readFileSync :75），恢复前备份 + 轮转（createBackup :80 / rotateBackups :81）
+		// 删掉它不影响本次恢复——锁定 Design Note §5 回滚行的轮转边界注记
+		const result = rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR, index: 2, maxBackups: 2 });
+		expect(readFileSync(TEST_SETTINGS, "utf-8")).toBe(oldestContent);
+		expect(result.restoredFrom).toBe(oldestBackup.path);
+		expect(existsSync(oldestBackup.path)).toBe(false);
+		expect(countBackups()).toBe(2);
+	});
+
 	it("回滚不影响备份目录外的文件", () => {
 		writeTestSettings({ context: { distillThreshold: 5000 } });
 		// 在备份目录外创建一个文件
