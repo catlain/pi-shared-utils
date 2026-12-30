@@ -152,3 +152,107 @@ describe("rollbackSettings 新契约（settings-rollback-capability）", () => {
 		expect(existsSync(`${TEST_SETTINGS}.lock`)).toBe(false);
 	});
 });
+
+// ── rollbackSettings（自 settings-backup.test.ts 拆入）──────────
+
+describe("rollbackSettings", () => {
+	beforeEach(() => {
+		cleanupTestDir();
+		mkdirSync(TEST_DIR, { recursive: true });
+	});
+	afterEach(() => {
+		cleanupTestDir();
+	});
+
+	it("恢复到最近一次备份", () => {
+		writeTestSettings({ context: { distillThreshold: 5000 } });
+
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 8000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		expect(readTestSettings().context.distillThreshold).toBe(8000);
+
+		rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
+		expect(readTestSettings().context.distillThreshold).toBe(5000);
+	});
+
+	it("无备份时抛错", () => {
+		writeTestSettings({ context: { distillThreshold: 5000 } });
+		expect(() => rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR })).toThrow(/无可用备份/);
+	});
+
+	it("回滚后备份仍在（已恢复的备份不销毁）", async () => {
+		writeTestSettings({ context: { distillThreshold: 5000 } });
+
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 8000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		// 备份文件名毫秒级（formatTimestamp = toISOString）：与上一次 createBackup 隔开，防同毫秒同名覆盖（全量并发时曾复现 expected 3 to be 2）
+		await new Promise((r) => setTimeout(r, 10));
+		expect(countBackups()).toBe(1);
+
+		rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
+		// 被恢复的备份（5000 那份）不销毁；恢复前当前态（8000）自动入备份 → 共 2 份
+		expect(countBackups()).toBe(2);
+		const restoredBackup = listBackups({ backupDir: TEST_BACKUP_DIR })[1];
+		expect(existsSync(restoredBackup.path)).toBe(true);
+		expect(JSON.parse(readFileSync(restoredBackup.path, "utf-8")).context.distillThreshold).toBe(5000);
+	});
+
+	it("同一 index 连续两次回滚结果确定且快照数不减", async () => {
+		writeTestSettings({ context: { distillThreshold: 5000 } });
+
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 6000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 7000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+		// 备份文件名毫秒级（formatTimestamp = toISOString）：与上一次 createBackup 隔开，防同毫秒同名覆盖（全量并发时曾复现 expected 3 to be 2）
+		await new Promise((r) => setTimeout(r, 10));
+
+		// 第一次回滚（index 0）：7000 → 6000，恢复前当前态 7000 自动入备份
+		rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
+		expect(readTestSettings().context.distillThreshold).toBe(6000);
+		const countAfterFirst = countBackups();
+		expect(countAfterFirst).toBe(3);
+
+		await new Promise((r) => setTimeout(r, 10));
+		// 第二次回滚（同 index 0）：恢复第一次恢复前自动备份的当前态 → 回到 7000，快照数不减
+		rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
+		expect(readTestSettings().context.distillThreshold).toBe(7000);
+		expect(countBackups()).toBeGreaterThanOrEqual(countAfterFirst);
+	});
+
+	it("回滚不影响备份目录外的文件", () => {
+		writeTestSettings({ context: { distillThreshold: 5000 } });
+		// 在备份目录外创建一个文件
+		const extraFile = join(TEST_DIR, "other-file.json");
+		writeFileSync(extraFile, '{"test": true}');
+
+		patchSettingsSectionWithBackup(
+			"context",
+			{ distillThreshold: 8000 },
+			{ distillThreshold: 5000 },
+			{ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR },
+		);
+
+		rollbackSettings({ settingsPath: TEST_SETTINGS, backupDir: TEST_BACKUP_DIR });
+
+		expect(existsSync(extraFile)).toBe(true);
+		expect(JSON.parse(readFileSync(extraFile, "utf-8")).test).toBe(true);
+	});
+});

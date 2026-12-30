@@ -7,7 +7,7 @@
  *   - rotateBackups: 清理旧备份（内部函数）
  */
 
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withFileLock } from "./file-lock";
 import { SETTINGS_PATH as DEFAULT_SETTINGS_PATH } from "./paths";
@@ -44,7 +44,7 @@ export function rotateBackups(backupDir: string, maxBackups: number): void {
 	const backups = listBackups({ backupDir });
 	while (backups.length > maxBackups) {
 		const oldest = backups.pop();
-		if (oldest) rmSync(oldest.path);
+		if (oldest) unlinkSync(oldest.path);
 	}
 }
 
